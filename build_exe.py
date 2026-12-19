@@ -71,10 +71,12 @@ def ensure_ico_icon() -> Path:
     return ICO_ICON
 
 
-def build_executable() -> Path:
-    """Run PyInstaller to produce a standalone windowed executable in dist/."""
+def build_executable(onefile: bool = True) -> Path:
+    """Run PyInstaller to produce either a standalone --onefile EXE or fast --onedir bundle."""
     ico_path = ensure_ico_icon()
     data_sep = ";" if os.name == "nt" else ":"
+    mode_flag = "--onefile" if onefile else "--onedir"
+    dist_dir = ROOT_DIR / "dist" if onefile else ROOT_DIR / "build" / "onedir"
 
     cmd = [
         sys.executable,
@@ -82,12 +84,14 @@ def build_executable() -> Path:
         "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--onefile",
+        mode_flag,
         "--windowed",
         "--name",
         APP_NAME,
         "--icon",
         str(ico_path),
+        "--distpath",
+        str(dist_dir),
         "--add-data",
         f"{ASSETS_DIR}{data_sep}assets",
         "--paths",
@@ -105,10 +109,55 @@ def build_executable() -> Path:
     subprocess.run(cmd, cwd=str(ROOT_DIR), check=True)
 
     exe_name = f"{APP_NAME}.exe" if os.name == "nt" else APP_NAME
-    output_path = ROOT_DIR / "dist" / exe_name
+    output_path = dist_dir / exe_name if onefile else dist_dir / APP_NAME
     if not output_path.exists():
-        raise FileNotFoundError(f"Expected executable was not created: {output_path}")
+        raise FileNotFoundError(f"Expected build output was not created: {output_path}")
     return output_path
+
+
+def find_iscc() -> Path | None:
+    """Locate Inno Setup 6 CLI compiler (ISCC.exe) on Windows."""
+    from_path = shutil.which("iscc") or shutil.which("ISCC")
+    if from_path:
+        return Path(from_path)
+
+    candidates = [
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Inno Setup 6" / "ISCC.exe",
+        Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
+        Path(r"C:\Program Files\Inno Setup 6\ISCC.exe"),
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def build_installer(onedir_path: Path, version: str) -> Path | None:
+    """Compile the Windows Setup.exe installer via Inno Setup if available."""
+    if os.name != "nt":
+        return None
+
+    iscc = find_iscc()
+    iss_path = ROOT_DIR / "installer.iss"
+    if not iscc or not iss_path.exists():
+        return None
+
+    ico_path = ensure_ico_icon()
+    base_name = f"{APP_NAME}-v{version}-win64-Setup"
+    cmd = [
+        str(iscc),
+        f"/DMyAppVersion={version}",
+        f"/DSourceDir={onedir_path}",
+        f"/DOutputDir={RELEASE_DIR}",
+        f"/DOutputBaseFilename={base_name}",
+        f"/DIconFile={ico_path}",
+        str(iss_path),
+    ]
+    print("Running:", " ".join(cmd))
+    subprocess.run(cmd, cwd=str(ROOT_DIR), check=True)
+
+    installer_path = RELEASE_DIR / f"{base_name}.exe"
+    return installer_path if installer_path.is_file() else None
 
 
 def _sha256_file(path: Path) -> str:
@@ -120,8 +169,12 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest().upper()
 
 
-def package_release(artifact: Path, version: str | None = None) -> Path:
-    """Populate release/ with versioned binary, zip archive, checksums, and release notes."""
+def package_release(
+    portable_artifact: Path,
+    version: str | None = None,
+    onedir_artifact: Path | None = None,
+) -> Path:
+    """Populate release/ with Windows installer, portable binary, zip, checksums, and notes."""
     app_version = version or read_app_version()
     if RELEASE_DIR.exists():
         for existing in RELEASE_DIR.iterdir():
@@ -131,30 +184,39 @@ def package_release(artifact: Path, version: str | None = None) -> Path:
     platform_tag = "win64" if os.name == "nt" else platform.system().lower()
     ext = ".exe" if os.name == "nt" else ""
 
+    release_files: list[tuple[Path, str]] = []
+
+    if onedir_artifact is not None:
+        installer_path = build_installer(onedir_artifact, app_version)
+        if installer_path is not None:
+            release_files.append(
+                (installer_path, "Windows Installer (installs Start Menu & Desktop app shortcuts + uninstaller)")
+            )
+
     versioned_name = f"{APP_NAME}-v{app_version}-{platform_tag}{ext}"
     release_bin = RELEASE_DIR / versioned_name
-    shutil.copy2(artifact, release_bin)
+    shutil.copy2(portable_artifact, release_bin)
+    release_files.append((release_bin, "Portable standalone executable (no installation required)"))
 
     zip_name = f"{APP_NAME}-v{app_version}-{platform_tag}.zip"
     release_zip = RELEASE_DIR / zip_name
     with zipfile.ZipFile(release_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.write(artifact, arcname=artifact.name)
+        zf.write(portable_artifact, arcname=portable_artifact.name)
         if README_FILE.exists():
             zf.write(README_FILE, arcname="README.md")
+    release_files.append((release_zip, "Portable ZIP archive (executable + README)"))
 
-    bin_hash = _sha256_file(release_bin)
-    zip_hash = _sha256_file(release_zip)
+    checksum_lines = [f"{_sha256_file(path)}  {path.name}" for path, _desc in release_files]
     checksums_path = RELEASE_DIR / "SHA256SUMS.txt"
-    checksums_path.write_text(
-        f"{bin_hash}  {release_bin.name}\n{zip_hash}  {release_zip.name}\n",
-        encoding="utf-8",
-    )
+    checksums_path.write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
 
+    asset_bullets = "\n".join(f"- `{path.name}` — {desc}" for path, desc in release_files)
     notes_path = RELEASE_DIR / "RELEASE_NOTES.md"
     notes_path.write_text(
         f"""# {APP_NAME} v{app_version}
 
 ## Highlights
+- Windows **Setup Installer** (`*-Setup.exe`): installs cleanly into your system with Start Menu & Desktop shortcuts, fast startup, and Windows Apps & Features uninstaller
 - Working **System / Dark / Light** theme switcher with persistent preference and theme-adaptive monochrome action buttons (keeping green Download/FFmpeg and red Cancel buttons)
 - Built-in YouTube JS challenge solver (`ejs:github` + Deno/Node) to prevent HTTP 403 blocks
 - Optional browser cookies (`Chrome`, `Edge`, `Firefox`, `Brave`, `Opera`, `Vivaldi`, or `cookies.txt`) for sign-in-protected videos
@@ -162,8 +224,7 @@ def package_release(artifact: Path, version: str | None = None) -> Path:
 - Playlist detection with individual video selection, real-time progress bar, speed, ETA, and FFmpeg merge status
 
 ## Assets
-- `{release_bin.name}` — Standalone Windows executable
-- `{release_zip.name}` — Portable ZIP archive (executable + README)
+{asset_bullets}
 - `SHA256SUMS.txt` — SHA-256 verification checksums
 
 ## Prerequisite
@@ -187,10 +248,11 @@ def main() -> None:
     args = parser.parse_args()
 
     version = update_app_version(args.version) if args.version else read_app_version()
-    artifact = build_executable()
-    release_dir = package_release(artifact, version=version)
-    size_mb = artifact.stat().st_size / (1024 * 1024)
-    print(f"\nBuild complete: {artifact} ({size_mb:.1f} MB) [v{version}]")
+    portable_artifact = build_executable(onefile=True)
+    onedir_artifact = build_executable(onefile=False) if (os.name == "nt" and find_iscc()) else None
+    release_dir = package_release(portable_artifact, version=version, onedir_artifact=onedir_artifact)
+    size_mb = portable_artifact.stat().st_size / (1024 * 1024)
+    print(f"\nBuild complete: {portable_artifact} ({size_mb:.1f} MB) [v{version}]")
     print(f"Release artifacts staged in: {release_dir}")
 
 

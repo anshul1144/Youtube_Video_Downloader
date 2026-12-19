@@ -59,16 +59,24 @@ pip install -r requirements.txt
 python src/main.py
 ```
 
-## Packaging as a Standalone Release Executable
+## Packaging as a Windows Installer & Release Assets
 
-Run the included build script to create a single-file executable ready for GitHub Releases:
+Run the included build script to package the Windows Installer (`Setup.exe`), portable executable, ZIP archive, and SHA-256 checksums in `release/`:
 
 ```bash
 pip install pyinstaller
 python build_exe.py
 ```
 
-This generates `dist/YouTubeVideoDownloader.exe` (Windows) with the bundled application icon, `customtkinter` assets, and `yt-dlp` modules. You can also invoke PyInstaller directly:
+To bump the version and build in one command:
+
+```bash
+python build_exe.py --version 1.2.0
+```
+
+When [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed, `build_exe.py` automatically compiles `installer.iss` into `release/YouTubeVideoDownloader-v<version>-win64-Setup.exe`, which installs the app with Start Menu & Desktop shortcuts and an entry in Windows Apps & Features.
+
+To invoke PyInstaller directly:
 
 ```bash
 pyinstaller --noconfirm --clean --onefile --windowed --name YouTubeVideoDownloader --icon=assets/icon.ico --add-data "assets;assets" --paths src --collect-all customtkinter --collect-all yt_dlp src/main.py
