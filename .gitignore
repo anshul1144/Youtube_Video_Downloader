@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+venv/
+.venv/
+env/
+
+# Packaging
+build/
+dist/
+release/
+*.spec
+
+# Testing & IDE
+.pytest_cache/
+.vscode/
+.idea/
+
+# Local config / downloads
+*.mp4
+*.mkv
+*.mp3
+*.m4a
+*.webm
+*.part
