@@ -272,54 +272,83 @@ class TestDownloadMedia:
 
 
 class TestGuiSmoke:
-    def test_app_instantiation_and_state_updates(self) -> None:
+    def test_app_instantiation_and_state_updates(self, tmp_path: Path) -> None:
+        from customtkinter.windows.widgets.appearance_mode import appearance_mode_tracker as amt
         from ui import YouTubeDownloaderApp
 
-        app = YouTubeDownloaderApp()
-        try:
-            app.withdraw()
-            app.update_idletasks()
+        cfg_path = tmp_path / "cfg.json"
+        with patch("utils.get_config_path", return_value=cfg_path):
+            app = YouTubeDownloaderApp()
+            try:
+                app.withdraw()
+                app.update_idletasks()
 
-            # Test switching to Audio Only and back to Video
-            app._on_mode_change("Audio Only")
-            assert app.format_menu.get() == "MP3"
-            app._on_mode_change("Video")
-            assert app.format_menu.get() == "MP4"
-            assert app.cookies_menu.get() in ("None", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi", "cookies.txt")
+                # Test switching to Audio Only and back to Video
+                app._on_mode_change("Audio Only")
+                assert app.format_menu.get() == "MP3"
+                app._on_mode_change("Video")
+                assert app.format_menu.get() == "MP4"
+                assert app.cookies_menu.get() in ("None", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi", "cookies.txt")
 
-            # Test populating playlist metadata
-            app._populate_metadata(
-                {
-                    "is_playlist": True,
-                    "title": "Sample Playlist",
-                    "uploader": "Channel",
-                    "entry_count": 2,
-                    "thumbnail": "",
-                    "resolutions": ["Best Available", "1080p", "720p"],
-                    "entries": [
-                        {"index": 1, "title": "Vid 1", "duration_str": "01:00", "url": "https://youtu.be/aaaaaaaaaaa"},
-                        {"index": 2, "title": "Vid 2", "duration_str": "02:00", "url": "https://youtu.be/bbbbbbbbbbb"},
-                    ],
-                }
-            )
-            assert len(app._playlist_vars) == 2
-            app._set_all_playlist_items(False)
-            assert "0 / 2 selected" in app.playlist_count_lbl.cget("text")
-            app._set_all_playlist_items(True)
-            assert "2 / 2 selected" in app.playlist_count_lbl.cget("text")
+                # Test theme switching (Light, Dark, System) and button colors
+                app.theme_switch.set("Light")
+                app._on_theme_change("Light")
+                app.update()
+                assert amt.AppearanceModeTracker.appearance_mode == 0
+                assert app.cget("bg") == "gray92"
+                assert app.fetch_btn._apply_appearance_mode(app.fetch_btn._fg_color) == "#111827"
+                assert app.download_btn.cget("fg_color") == "#16A34A"
+                assert app.cancel_btn.cget("fg_color") == "#B91C1C"
 
-            # Test populating single video metadata
-            app._populate_metadata(
-                {
-                    "is_playlist": False,
-                    "title": "Single Video",
-                    "uploader": "Creator",
-                    "duration_str": "04:20",
-                    "thumbnail": "",
-                    "resolutions": ["Best Available", "720p", "480p", "360p"],
-                }
-            )
-            assert len(app._playlist_vars) == 0
-            assert app.quality_menu.get() == "Best Available"
-        finally:
-            app.destroy()
+                app.theme_switch.set("Dark")
+                app._on_theme_change("Dark")
+                app.update()
+                assert amt.AppearanceModeTracker.appearance_mode == 1
+                assert app.cget("bg") == "gray14"
+                assert app.fetch_btn._apply_appearance_mode(app.fetch_btn._fg_color) == "#F4F4F5"
+                assert app.download_btn.cget("fg_color") == "#16A34A"
+                assert app.cancel_btn.cget("fg_color") == "#B91C1C"
+
+                with patch.object(amt.AppearanceModeTracker, "detect_appearance_mode", return_value=0):
+                    app.theme_switch.set("System")
+                    app._on_theme_change("System")
+                    app.update()
+                    assert amt.AppearanceModeTracker.appearance_mode == 0
+                    assert app.cget("bg") == "gray92"
+
+                # Test populating playlist metadata
+                app._populate_metadata(
+                    {
+                        "is_playlist": True,
+                        "title": "Sample Playlist",
+                        "uploader": "Channel",
+                        "entry_count": 2,
+                        "thumbnail": "",
+                        "resolutions": ["Best Available", "1080p", "720p"],
+                        "entries": [
+                            {"index": 1, "title": "Vid 1", "duration_str": "01:00", "url": "https://youtu.be/aaaaaaaaaaa"},
+                            {"index": 2, "title": "Vid 2", "duration_str": "02:00", "url": "https://youtu.be/bbbbbbbbbbb"},
+                        ],
+                    }
+                )
+                assert len(app._playlist_vars) == 2
+                app._set_all_playlist_items(False)
+                assert "0 / 2 selected" in app.playlist_count_lbl.cget("text")
+                app._set_all_playlist_items(True)
+                assert "2 / 2 selected" in app.playlist_count_lbl.cget("text")
+
+                # Test populating single video metadata
+                app._populate_metadata(
+                    {
+                        "is_playlist": False,
+                        "title": "Single Video",
+                        "uploader": "Creator",
+                        "duration_str": "04:20",
+                        "thumbnail": "",
+                        "resolutions": ["Best Available", "720p", "480p", "360p"],
+                    }
+                )
+                assert len(app._playlist_vars) == 0
+                assert app.quality_menu.get() == "Best Available"
+            finally:
+                app.destroy()

@@ -38,20 +38,51 @@ from utils import (
 APP_TITLE = "YouTube Video Downloader"
 APP_VERSION = "1.0.0"
 
+# Monochrome (Black in Light mode, White in Dark mode) for primary action/option controls
+_MONO_BUTTON_STYLE: dict[str, Any] = {
+    "fg_color": ("#111827", "#F4F4F5"),
+    "hover_color": ("#27272A", "#D4D4D8"),
+    "text_color": ("#FFFFFF", "#111827"),
+    "text_color_disabled": ("#9CA3AF", "#71717A"),
+}
+
+_MONO_OPTION_STYLE: dict[str, Any] = {
+    "fg_color": ("#111827", "#F4F4F5"),
+    "button_color": ("#1F2937", "#E4E4E7"),
+    "button_hover_color": ("#374151", "#D4D4D8"),
+    "text_color": ("#FFFFFF", "#111827"),
+    "text_color_disabled": ("#9CA3AF", "#71717A"),
+}
+
+_MONO_SEGMENT_STYLE: dict[str, Any] = {
+    "fg_color": ("gray72", "gray20"),
+    "selected_color": ("#111827", "#3F3F46"),
+    "selected_hover_color": ("#27272A", "#52525B"),
+    "unselected_color": ("gray58", "gray24"),
+    "unselected_hover_color": ("gray48", "gray32"),
+    "text_color": ("#FFFFFF", "#F4F4F5"),
+}
+
 
 class YouTubeDownloaderApp(ctk.CTk):
     """Main desktop application window."""
 
     def __init__(self) -> None:
-        super().__init__()
+        config = load_config()
+        saved_theme = str(config.get("theme") or "System").strip().capitalize()
+        if saved_theme not in ("System", "Dark", "Light"):
+            saved_theme = "System"
 
-        ctk.set_appearance_mode("System")
+        ctk.set_appearance_mode(saved_theme)
         ctk.set_default_color_theme("blue")
+
+        super().__init__()
 
         self.title(f"{APP_TITLE} v{APP_VERSION}")
         self.geometry("820x740")
         self.minsize(740, 640)
 
+        self._theme_mode = saved_theme
         self._event_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._cancel_event: Optional[threading.Event] = None
         self._is_busy = False
@@ -62,7 +93,6 @@ class YouTubeDownloaderApp(ctk.CTk):
         self._icon_photo_ref: Optional[ImageTk.PhotoImage] = None
         self._last_saved_path: Optional[str] = None
 
-        config = load_config()
         saved_dir = config.get("output_dir")
         if saved_dir and Path(saved_dir).exists():
             self._output_dir = str(Path(saved_dir))
@@ -132,15 +162,15 @@ class YouTubeDownloaderApp(ctk.CTk):
         )
         self.ffmpeg_btn.pack(side="left", padx=(0, 8))
 
-        self.theme_menu = ctk.CTkOptionMenu(
+        self.theme_switch = ctk.CTkSegmentedButton(
             controls_right,
             values=["System", "Dark", "Light"],
-            width=95,
             height=28,
             command=self._on_theme_change,
+            **_MONO_SEGMENT_STYLE,
         )
-        self.theme_menu.set("System")
-        self.theme_menu.pack(side="left")
+        self.theme_switch.set(self._theme_mode)
+        self.theme_switch.pack(side="left")
 
         # 2. URL Input Card
         url_card = ctk.CTkFrame(self, corner_radius=12)
@@ -179,6 +209,7 @@ class YouTubeDownloaderApp(ctk.CTk):
             height=38,
             font=ctk.CTkFont(size=13, weight="bold"),
             command=self._on_fetch_clicked,
+            **_MONO_BUTTON_STYLE,
         )
         self.fetch_btn.grid(row=0, column=2)
 
@@ -265,6 +296,7 @@ class YouTubeDownloaderApp(ctk.CTk):
             width=90,
             height=28,
             command=lambda: self._set_all_playlist_items(True),
+            **_MONO_BUTTON_STYLE,
         )
         self.select_all_btn.grid(row=0, column=1, padx=(0, 6))
 
@@ -300,6 +332,7 @@ class YouTubeDownloaderApp(ctk.CTk):
             self.options_card,
             values=["Video", "Audio Only"],
             command=self._on_mode_change,
+            **_MONO_SEGMENT_STYLE,
         )
         self.mode_switch.set("Video")
         self.mode_switch.grid(row=0, column=1, columnspan=3, padx=(0, 14), pady=(14, 10), sticky="w")
@@ -315,6 +348,7 @@ class YouTubeDownloaderApp(ctk.CTk):
             self.options_card,
             values=["Best Available", *STANDARD_RESOLUTIONS],
             width=180,
+            **_MONO_OPTION_STYLE,
         )
         self.quality_menu.set("1080p")
         self.quality_menu.grid(row=1, column=1, padx=(0, 14), pady=8, sticky="w")
@@ -330,6 +364,7 @@ class YouTubeDownloaderApp(ctk.CTk):
             self.options_card,
             values=list(VIDEO_CONTAINERS),
             width=140,
+            **_MONO_OPTION_STYLE,
         )
         self.format_menu.set("MP4")
         self.format_menu.grid(row=1, column=3, padx=(0, 14), pady=8, sticky="w")
@@ -354,6 +389,7 @@ class YouTubeDownloaderApp(ctk.CTk):
             width=90,
             height=34,
             command=self._on_browse_clicked,
+            **_MONO_BUTTON_STYLE,
         )
         self.browse_btn.grid(row=0, column=1, padx=(0, 6))
 
@@ -384,6 +420,7 @@ class YouTubeDownloaderApp(ctk.CTk):
             values=["None", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi", "cookies.txt"],
             width=150,
             command=self._on_cookies_change,
+            **_MONO_OPTION_STYLE,
         )
         self.cookies_menu.set(self._cookies_source if self._cookies_source else "None")
         self.cookies_menu.grid(row=0, column=0, padx=(0, 8), sticky="w")
@@ -403,6 +440,7 @@ class YouTubeDownloaderApp(ctk.CTk):
             width=90,
             height=28,
             command=self._on_pick_cookies_file,
+            **_MONO_BUTTON_STYLE,
         )
         if self._cookies_source == "cookies.txt":
             self.cookies_browse_btn.grid(row=0, column=2, padx=(8, 0))
@@ -557,8 +595,25 @@ class YouTubeDownloaderApp(ctk.CTk):
         self.cookies_info_lbl.configure(text=self._format_cookies_hint())
 
     def _on_theme_change(self, choice: str) -> None:
-        """Switch CustomTkinter appearance mode."""
-        ctk.set_appearance_mode(choice)
+        """Switch CustomTkinter appearance mode immediately and persist selection."""
+        normalized = (choice or "System").strip().capitalize()
+        if normalized not in ("System", "Dark", "Light"):
+            normalized = "System"
+
+        self._theme_mode = normalized
+        save_config({"theme": normalized})
+        ctk.set_appearance_mode(normalized)
+
+        # Ensure System mode immediately re-detects the OS theme and refreshes all widgets.
+        if normalized == "System":
+            from customtkinter.windows.widgets.appearance_mode import appearance_mode_tracker as amt
+
+            tracker = amt.AppearanceModeTracker
+            detected = tracker.detect_appearance_mode()
+            if tracker.appearance_mode != detected:
+                tracker.appearance_mode = detected
+                tracker.update_callbacks()
+        self.update_idletasks()
 
     def _on_mode_change(self, mode: str) -> None:
         """Toggle between Video and Audio Only controls."""
