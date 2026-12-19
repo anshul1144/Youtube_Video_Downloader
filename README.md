@@ -1,6 +1,6 @@
 # YouTube Video Downloader (Desktop)
 
-**Version:** 1.0.0  
+**Version:** 1.1.0  
 **Platforms:** Windows, Linux, macOS
 
 A lightweight desktop application for downloading YouTube videos and audio tracks for offline viewing using `yt-dlp`, `FFmpeg`, and `CustomTkinter`.

@@ -34,9 +34,9 @@ from utils import (
     save_config,
     validate_url,
 )
+from version import APP_VERSION
 
 APP_TITLE = "YouTube Video Downloader"
-APP_VERSION = "1.0.0"
 
 # Monochrome (Black in Light mode, White in Dark mode) for primary action/option controls
 _MONO_BUTTON_STYLE: dict[str, Any] = {

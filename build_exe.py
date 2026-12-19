@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -14,13 +16,49 @@ from pathlib import Path
 from PIL import Image
 
 ROOT_DIR = Path(__file__).resolve().parent
+SRC_DIR = ROOT_DIR / "src"
 ASSETS_DIR = ROOT_DIR / "assets"
 RELEASE_DIR = ROOT_DIR / "release"
+VERSION_FILE = SRC_DIR / "version.py"
+README_FILE = ROOT_DIR / "README.md"
 PNG_ICON = ASSETS_DIR / "icon.png"
 ICO_ICON = ASSETS_DIR / "icon.ico"
-ENTRY_POINT = ROOT_DIR / "src" / "main.py"
+ENTRY_POINT = SRC_DIR / "main.py"
 APP_NAME = "YouTubeVideoDownloader"
-APP_VERSION = "1.0.0"
+
+
+def read_app_version() -> str:
+    """Read the current application version from src/version.py."""
+    content = VERSION_FILE.read_text(encoding="utf-8")
+    match = re.search(r'APP_VERSION\s*=\s*["\']([^"\']+)["\']', content)
+    if not match:
+        raise ValueError(f"Could not find APP_VERSION in {VERSION_FILE}")
+    return match.group(1)
+
+
+def update_app_version(new_version: str) -> str:
+    """Update APP_VERSION in src/version.py and README.md."""
+    cleaned = new_version.strip().lstrip("v")
+    if not re.match(r"^\d+\.\d+\.\d+(?:[.-][0-9A-Za-z]+)*$", cleaned):
+        raise ValueError(f"Invalid semantic version: {new_version!r}")
+
+    VERSION_FILE.write_text(
+        f'"""Single source of truth for application version."""\n\nAPP_VERSION = "{cleaned}"\n',
+        encoding="utf-8",
+    )
+    if README_FILE.exists():
+        readme_text = README_FILE.read_text(encoding="utf-8")
+        updated = re.sub(
+            r"(\*\*Version:\*\*\s*)([^\r\n]+)",
+            rf"\g<1>{cleaned}  ",
+            readme_text,
+            count=1,
+        )
+        README_FILE.write_text(updated, encoding="utf-8")
+    return cleaned
+
+
+APP_VERSION = read_app_version()
 
 
 def ensure_ico_icon() -> Path:
@@ -53,11 +91,13 @@ def build_executable() -> Path:
         "--add-data",
         f"{ASSETS_DIR}{data_sep}assets",
         "--paths",
-        str(ROOT_DIR / "src"),
+        str(SRC_DIR),
         "--collect-all",
         "customtkinter",
         "--collect-all",
         "yt_dlp",
+        "--collect-all",
+        "darkdetect",
         str(ENTRY_POINT),
     ]
 
@@ -80,23 +120,27 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest().upper()
 
 
-def package_release(artifact: Path) -> Path:
+def package_release(artifact: Path, version: str | None = None) -> Path:
     """Populate release/ with versioned binary, zip archive, checksums, and release notes."""
+    app_version = version or read_app_version()
+    if RELEASE_DIR.exists():
+        for existing in RELEASE_DIR.iterdir():
+            if existing.is_file():
+                existing.unlink()
     RELEASE_DIR.mkdir(parents=True, exist_ok=True)
     platform_tag = "win64" if os.name == "nt" else platform.system().lower()
     ext = ".exe" if os.name == "nt" else ""
 
-    versioned_name = f"{APP_NAME}-v{APP_VERSION}-{platform_tag}{ext}"
+    versioned_name = f"{APP_NAME}-v{app_version}-{platform_tag}{ext}"
     release_bin = RELEASE_DIR / versioned_name
     shutil.copy2(artifact, release_bin)
 
-    zip_name = f"{APP_NAME}-v{APP_VERSION}-{platform_tag}.zip"
+    zip_name = f"{APP_NAME}-v{app_version}-{platform_tag}.zip"
     release_zip = RELEASE_DIR / zip_name
     with zipfile.ZipFile(release_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.write(artifact, arcname=artifact.name)
-        readme_path = ROOT_DIR / "README.md"
-        if readme_path.exists():
-            zf.write(readme_path, arcname="README.md")
+        if README_FILE.exists():
+            zf.write(README_FILE, arcname="README.md")
 
     bin_hash = _sha256_file(release_bin)
     zip_hash = _sha256_file(release_zip)
@@ -108,14 +152,14 @@ def package_release(artifact: Path) -> Path:
 
     notes_path = RELEASE_DIR / "RELEASE_NOTES.md"
     notes_path.write_text(
-        f"""# {APP_NAME} v{APP_VERSION}
+        f"""# {APP_NAME} v{app_version}
 
 ## Highlights
-- Download YouTube videos (`Best Available`, `2160p`, `1440p`, `1080p`, `720p`, `480p`, `360p`) in `MP4` or `MKV`
-- Extract audio-only tracks in `MP3` or `M4A`
-- Playlist detection with individual video selection
-- Real-time progress bar, download speed, ETA, and FFmpeg merge status
-- Custom output directory persistence and optional browser cookies (`Chrome`, `Edge`, `Firefox`, `cookies.txt`)
+- Working **System / Dark / Light** theme switcher with persistent preference and theme-adaptive monochrome action buttons (keeping green Download/FFmpeg and red Cancel buttons)
+- Built-in YouTube JS challenge solver (`ejs:github` + Deno/Node) to prevent HTTP 403 blocks
+- Optional browser cookies (`Chrome`, `Edge`, `Firefox`, `Brave`, `Opera`, `Vivaldi`, or `cookies.txt`) for sign-in-protected videos
+- Download YouTube videos (`Best Available`, `2160p`, `1440p`, `1080p`, `720p`, `480p`, `360p`) in `MP4` or `MKV`, or extract audio-only tracks (`MP3`, `M4A`)
+- Playlist detection with individual video selection, real-time progress bar, speed, ETA, and FFmpeg merge status
 
 ## Assets
 - `{release_bin.name}` — Standalone Windows executable
@@ -133,9 +177,22 @@ winget install Gyan.FFmpeg
     return RELEASE_DIR
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """CLI entry point for building and packaging a release."""
+    parser = argparse.ArgumentParser(description="Build and package YouTubeVideoDownloader release artifacts.")
+    parser.add_argument(
+        "--version",
+        help="Optional semantic version (e.g. 1.1.0) to write to src/version.py and README.md before building.",
+    )
+    args = parser.parse_args()
+
+    version = update_app_version(args.version) if args.version else read_app_version()
     artifact = build_executable()
-    release_dir = package_release(artifact)
+    release_dir = package_release(artifact, version=version)
     size_mb = artifact.stat().st_size / (1024 * 1024)
-    print(f"\nBuild complete: {artifact} ({size_mb:.1f} MB)")
+    print(f"\nBuild complete: {artifact} ({size_mb:.1f} MB) [v{version}]")
     print(f"Release artifacts staged in: {release_dir}")
+
+
+if __name__ == "__main__":
+    main()
